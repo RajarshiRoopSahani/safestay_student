@@ -3,8 +3,7 @@ import { env } from "../config/env";
 import { AppError } from "../middleware/errorHandler";
 
 export const aiConfigured =
-  Boolean(env.aiApiKey) &&
-  !/^(your|replace)-/i.test(env.aiApiKey);
+  Boolean(env.aiBaseUrl) && Boolean(env.aiModel);
 
 export type ContentBlock =
   | { type: "text"; text: string }
@@ -79,6 +78,7 @@ export async function callClaude(opts: {
 
     const textParts: string[] = [];
     const toolCalls: NonNullable<OllamaMessage["tool_calls"]> = [];
+    const toolResults: OllamaMessage[] = [];
 
     for (const block of blocks) {
       if (block.type === "text") {
@@ -102,7 +102,7 @@ export async function callClaude(opts: {
           );
         }
 
-        messages.push({
+        toolResults.push({
           role: "tool",
           tool_name: name,
           content: block.content,
@@ -122,6 +122,8 @@ export async function callClaude(opts: {
 
       messages.push(item);
     }
+
+    messages.push(...toolResults);
   }
 
   const tools = opts.tools?.map((tool) => ({
@@ -136,11 +138,12 @@ export async function callClaude(opts: {
   let response: Response;
 
   try {
-    response = await fetch("https://ollama.com/api/chat", {
+    const baseUrl = env.aiBaseUrl.replace(/\/+$/, "");
+
+    response = await fetch(`${baseUrl}/api/chat`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${env.aiApiKey}`,
       },
       body: JSON.stringify({
         model: env.aiModel,
@@ -154,7 +157,8 @@ export async function callClaude(opts: {
       signal: AbortSignal.timeout(120000),
     });
   } catch (error) {
-    console.error("Ollama Cloud request failed:", error);
+    console.error("Ollama Local request failed:", error);
+
     throw new AppError(
       502,
       "SafeStay AI is temporarily unavailable"
@@ -163,7 +167,7 @@ export async function callClaude(opts: {
 
   if (!response.ok) {
     const details = await response.text();
-    console.error("Ollama Cloud API error:", response.status, details);
+    console.error("Ollama Local API error:", response.status, details);
 
     throw new AppError(
       502,
